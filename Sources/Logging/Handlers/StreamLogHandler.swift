@@ -93,6 +93,17 @@ public struct StreamLogHandler: LogHandler {
     /// > ``TimestampPrecision/milliseconds`` always prints `.000` there.
     public var timestampPrecision: TimestampPrecision = .seconds
 
+    /// How the handler writes line feed, carriage return, and tab.
+    ///
+    /// Defaults to ``LineBreakHandling/escaped``, so each ``log(event:)`` call writes one line.
+    /// The handler always escapes the other control characters as `\xNN`.
+    public var lineBreakHandling: LineBreakHandling = .escaped {
+        didSet {
+            // The cached metadata string depends on this setting.
+            self.prettyMetadata = self.prettify(self.metadata)
+        }
+    }
+
     private var prettyMetadata: String?
     /// Get or set the entire metadata storage as a dictionary.
     public var metadata = Logger.Metadata() {
@@ -155,9 +166,16 @@ public struct StreamLogHandler: LogHandler {
             prettyMetadata = self.prettyMetadata
         }
 
+        let preservesLineBreaks = self.lineBreakHandling == .preserved
+        let sanitizedSource = StreamLogHandler.sanitize(event.source, preservingLineBreaks: preservesLineBreaks)
+        let sanitizedMessage = StreamLogHandler.sanitize(
+            event.message.description,
+            preservingLineBreaks: preservesLineBreaks
+        )
+
         var stream = self.stream
         stream.write(
-            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(self.label.isEmpty ? "" : " ")\(self.label):\(prettyMetadata.map { " \($0)" } ?? "") [\(event.source)] \(event.message)\n"
+            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(self.label.isEmpty ? "" : " ")\(self.label):\(prettyMetadata.map { " \($0)" } ?? "") [\(sanitizedSource)] \(sanitizedMessage)\n"
         )
     }
 
@@ -219,7 +237,52 @@ public struct StreamLogHandler: LogHandler {
         if metadata.isEmpty {
             return nil
         } else {
-            return metadata.lazy.sorted(by: { $0.key < $1.key }).map { "\($0)=\($1)" }.joined(separator: " ")
+            let preservesLineBreaks = self.lineBreakHandling == .preserved
+            return metadata.lazy.sorted(by: { $0.key < $1.key })
+                .map {
+                    let key = StreamLogHandler.sanitize($0, preservingLineBreaks: preservesLineBreaks)
+                    let value = StreamLogHandler.sanitizedDescription(of: $1, preservingLineBreaks: preservesLineBreaks)
+                    return "\(key)=\(value)"
+                }
+                .joined(separator: " ")
+        }
+    }
+
+    /// Renders a metadata value.
+    ///
+    /// Array and dictionary leaves are already escaped by `debugDescription`. Escaping them again would double-escape.
+    private static func sanitizedDescription(of value: Logger.MetadataValue, preservingLineBreaks: Bool) -> String {
+        switch value {
+        case .array, .dictionary:
+            return value.description
+        case .string, .stringConvertible:
+            return Self.sanitize(value.description, preservingLineBreaks: preservingLineBreaks)
+        }
+    }
+
+    /// Escapes U+0000...U+001F and U+007F.
+    ///
+    /// If `preservingLineBreaks` is `true`, line feed, carriage return, and tab stay unescaped.
+    private static func sanitize(_ string: String, preservingLineBreaks: Bool) -> String {
+        let firstNonControl: UInt32 = 0x20
+        let delete: UInt32 = 0x7F
+
+        return string.unicodeScalars.reduce(into: "") { result, scalar in
+            switch scalar {
+            case "\n", "\r", "\t":
+                if preservingLineBreaks {
+                    result.unicodeScalars.append(scalar)
+                } else {
+                    result += scalar.escaped(asASCII: false)
+                }
+            default:
+                guard scalar.value < firstNonControl || scalar.value == delete else {
+                    result.unicodeScalars.append(scalar)
+                    return
+                }
+                let hex = String(scalar.value, radix: 16, uppercase: true)
+                result += hex.count == 1 ? "\\x0\(hex)" : "\\x\(hex)"
+            }
         }
     }
 
@@ -283,6 +346,20 @@ public struct StreamLogHandler: LogHandler {
         } else {
             return "\(milliseconds)"
         }
+    }
+}
+
+extension StreamLogHandler {
+    /// How a ``StreamLogHandler`` writes line feed, carriage return, and tab characters.
+    @nonexhaustive
+    public enum LineBreakHandling: Sendable, Hashable {
+        /// Writes line feed, carriage return, and tab as `\n`, `\r`, and `\t`.
+        case escaped
+
+        /// Writes line feed, carriage return, and tab unchanged, so an entry can span several lines.
+        ///
+        /// Array and dictionary metadata values stay escaped.
+        case preserved
     }
 }
 

@@ -30,3 +30,8 @@
 
 - ``timestampPrecision``
 - ``TimestampPrecision``
+
+### Configuring line breaks
+
+- ``lineBreakHandling``
+- ``LineBreakHandling``
