@@ -249,11 +249,14 @@ public struct StreamLogHandler: LogHandler {
         #else
         var timeSpec = timespec()
         clock_gettime(CLOCK_REALTIME, &timeSpec)
-        guard let localTime = localtime(&timeSpec.tv_sec) else {
+        // Use the reentrant `localtime_r`: `localtime` returns a static buffer that other
+        // threads overwrite (glibc also shares it with `gmtime`).
+        var localTime = tm()
+        guard localtime_r(&timeSpec.tv_sec, &localTime) != nil else {
             return "<unknown>"
         }
-        strftime(&buffer, buffer.count, "%Y-%m-%dT%H:%M:%S", localTime)
-        strftime(&tzBuffer, tzBuffer.count, "%z", localTime)
+        strftime(&buffer, buffer.count, "%Y-%m-%dT%H:%M:%S", &localTime)
+        strftime(&tzBuffer, tzBuffer.count, "%z", &localTime)
         milliseconds = Int(timeSpec.tv_nsec) / 1_000_000
         #endif
         let dateTime = buffer.withUnsafeBufferPointer {

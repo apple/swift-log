@@ -124,6 +124,51 @@ struct StreamLogHandlerTest {
         #expect(StreamLogHandler.zeroPadded(milliseconds) == expected)
     }
 
+    #if !os(Windows) && !os(WASI)
+    // `localtime()` returns a static `struct tm` (shared with `gmtime()` in glibc), so a
+    // timestamp built from it can pick up another thread's call. Log on this thread while
+    // another thread keeps calling `gmtime()` for the epoch, and check that no line is
+    // stamped 1970.
+    @Test func streamLogHandlerTimestampIsNotOverwrittenByOtherThreads() {
+        final class LineStream: TextOutputStream, @unchecked Sendable {
+            var lines = [String]()
+            func write(_ string: String) {
+                self.lines.append(string)
+            }
+        }
+        final class StopFlag: @unchecked Sendable {
+            private let lock = Lock()
+            private var stopped = false
+            var isStopped: Bool { self.lock.withLock { self.stopped } }
+            func stop() { self.lock.withLockVoid { self.stopped = true } }
+        }
+
+        let stream = LineStream()
+        let log = Logger(label: "test", factory: { StreamLogHandler(label: $0, stream: stream) })
+        let flag = StopFlag()
+        let otherThreadDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            var epoch: time_t = 0
+            while !flag.isStopped {
+                _ = gmtime(&epoch)
+            }
+            otherThreadDone.signal()
+        }
+
+        for _ in 0..<20_000 {
+            log.critical("hello")
+        }
+        flag.stop()
+        otherThreadDone.wait()
+
+        let wrong = stream.lines.filter { $0.hasPrefix("1970-") }
+        #expect(
+            wrong.isEmpty,
+            "\(wrong.count) of \(stream.lines.count) lines have another thread's timestamp, e.g. \(wrong.first ?? "")"
+        )
+    }
+    #endif
+
     @Test func streamLogHandlerOutputFormatWithEmptyLabel() {
         let interceptStream = InterceptStream()
         let source = "testSource"
