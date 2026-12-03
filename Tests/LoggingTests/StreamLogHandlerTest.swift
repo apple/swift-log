@@ -224,7 +224,7 @@ struct StreamLogHandlerTest {
     /// Runs `body` with a logger and returns what its handler wrote.
     private func output(
         label: String = "test",
-        controlControlWhitespaceHandling: StreamLogHandler.ControlWhitespaceHandling = .escaped,
+        controlWhitespaceHandling: StreamLogHandler.ControlWhitespaceHandling = .escaped,
         handlerMetadata: Logger.Metadata = [:],
         _ body: (Logger) -> Void
     ) -> String {
@@ -234,7 +234,7 @@ struct StreamLogHandlerTest {
             factory: {
                 var handler = StreamLogHandler(label: $0, stream: interceptStream, metadataProvider: nil)
                 handler.metadata = handlerMetadata
-                handler.controlControlWhitespaceHandling = controlControlWhitespaceHandling
+                handler.controlWhitespaceHandling = controlWhitespaceHandling
                 return handler
             }
         )
@@ -250,7 +250,7 @@ struct StreamLogHandlerTest {
     }
 
     @Test func streamLogHandlerPreservesWhitespaceWhenRequested() {
-        let text = self.output(controlControlWhitespaceHandling: .preserved) {
+        let text = self.output(controlWhitespaceHandling: .preserved) {
             $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
         }
         #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\ney=v\nal [s\nrc] a\nb\tc\\x00\n"), "output was: \(text)")
@@ -263,7 +263,7 @@ struct StreamLogHandlerTest {
     }
 
     @Test func streamLogHandlerAppliesControlWhitespaceHandlingToExistingMetadata() {
-        let text = self.output(controlControlWhitespaceHandling: .preserved, handlerMetadata: ["key": "a\nb"]) {
+        let text = self.output(controlWhitespaceHandling: .preserved, handlerMetadata: ["key": "a\nb"]) {
             $0.info("m")
         }
         #expect(text.contains("key=a\nb"), "output was: \(text)")

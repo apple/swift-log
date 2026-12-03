@@ -97,7 +97,7 @@ public struct StreamLogHandler: LogHandler {
     ///
     /// Defaults to ``ControlWhitespaceHandling/escaped``, so each ``log(event:)`` call writes one line.
     /// The handler always escapes the other control characters.
-    public var controlControlWhitespaceHandling: ControlWhitespaceHandling = .escaped {
+    public var controlWhitespaceHandling: ControlWhitespaceHandling = .escaped {
         didSet {
             // The cached metadata string depends on this setting.
             self.prettyMetadata = self.prettify(self.metadata)
@@ -166,7 +166,7 @@ public struct StreamLogHandler: LogHandler {
             prettyMetadata = self.prettyMetadata
         }
 
-        let preservesWhitespace = self.controlControlWhitespaceHandling == .preserved
+        let preservesWhitespace = self.controlWhitespaceHandling == .preserved
         let sanitizedLabel = StreamLogHandler.sanitize(self.label, preservingWhitespace: preservesWhitespace)
         let sanitizedSource = StreamLogHandler.sanitize(event.source, preservingWhitespace: preservesWhitespace)
         let sanitizedMessage = StreamLogHandler.sanitize(
@@ -238,7 +238,7 @@ public struct StreamLogHandler: LogHandler {
         if metadata.isEmpty {
             return nil
         } else {
-            let preservesWhitespace = self.controlControlWhitespaceHandling == .preserved
+            let preservesWhitespace = self.controlWhitespaceHandling == .preserved
             return metadata.lazy.sorted(by: { $0.key < $1.key })
                 .map {
                     let key = StreamLogHandler.sanitize($0, preservingWhitespace: preservesWhitespace)

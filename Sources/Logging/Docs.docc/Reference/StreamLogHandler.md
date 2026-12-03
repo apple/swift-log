@@ -33,5 +33,5 @@
 
 ### Configuring whitespace
 
-- ``controlControlWhitespaceHandling``
+- ``controlWhitespaceHandling``
 - ``ControlWhitespaceHandling``
