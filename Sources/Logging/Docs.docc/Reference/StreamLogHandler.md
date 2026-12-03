@@ -31,7 +31,7 @@
 - ``timestampPrecision``
 - ``TimestampPrecision``
 
-### Configuring line breaks
+### Configuring whitespace
 
-- ``lineBreakHandling``
-- ``LineBreakHandling``
+- ``controlControlWhitespaceHandling``
+- ``ControlWhitespaceHandling``

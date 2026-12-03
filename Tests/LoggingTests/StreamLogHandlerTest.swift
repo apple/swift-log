@@ -223,17 +223,18 @@ struct StreamLogHandlerTest {
 
     /// Runs `body` with a logger and returns what its handler wrote.
     private func output(
-        lineBreakHandling: StreamLogHandler.LineBreakHandling = .escaped,
+        label: String = "test",
+        controlControlWhitespaceHandling: StreamLogHandler.ControlWhitespaceHandling = .escaped,
         handlerMetadata: Logger.Metadata = [:],
         _ body: (Logger) -> Void
     ) -> String {
         let interceptStream = InterceptStream()
         let logger = Logger(
-            label: "test",
+            label: label,
             factory: {
                 var handler = StreamLogHandler(label: $0, stream: interceptStream, metadataProvider: nil)
                 handler.metadata = handlerMetadata
-                handler.lineBreakHandling = lineBreakHandling
+                handler.controlControlWhitespaceHandling = controlControlWhitespaceHandling
                 return handler
             }
         )
@@ -243,20 +244,28 @@ struct StreamLogHandlerTest {
 
     @Test func streamLogHandlerEscapesControlCharactersByDefault() {
         let text = self.output {
-            $0.info("a\nb\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
+            $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
         }
-        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\\ney=v\\nal [s\\nrc] a\\nb\\x00\n"), "output was: \(text)")
+        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\\ney=v\\nal [s\\nrc] a\\nb\\tc\\x00\n"), "output was: \(text)")
     }
 
-    @Test func streamLogHandlerPreservesLineBreaksWhenRequested() {
-        let text = self.output(lineBreakHandling: .preserved) {
-            $0.info("a\nb\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
+    @Test func streamLogHandlerPreservesWhitespaceWhenRequested() {
+        let text = self.output(controlControlWhitespaceHandling: .preserved) {
+            $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
         }
-        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\ney=v\nal [s\nrc] a\nb\\x00\n"), "output was: \(text)")
+        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\ney=v\nal [s\nrc] a\nb\tc\\x00\n"), "output was: \(text)")
     }
 
-    @Test func streamLogHandlerAppliesLineBreakHandlingToExistingMetadata() {
-        let text = self.output(lineBreakHandling: .preserved, handlerMetadata: ["key": "a\nb"]) { $0.info("m") }
+    @Test func streamLogHandlerEscapesControlCharactersInLabel() {
+        let text = self.output(label: "a\nb") { $0.info("m") }
+        #expect(text.contains(" info a\\nb: "), "output was: \(text)")
+        #expect(text.filter(\.isNewline).count == 1, "output was: \(text)")
+    }
+
+    @Test func streamLogHandlerAppliesControlWhitespaceHandlingToExistingMetadata() {
+        let text = self.output(controlControlWhitespaceHandling: .preserved, handlerMetadata: ["key": "a\nb"]) {
+            $0.info("m")
+        }
         #expect(text.contains("key=a\nb"), "output was: \(text)")
     }
 

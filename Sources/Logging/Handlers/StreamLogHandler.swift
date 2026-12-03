@@ -95,9 +95,9 @@ public struct StreamLogHandler: LogHandler {
 
     /// How the handler writes line feed, carriage return, and tab.
     ///
-    /// Defaults to ``LineBreakHandling/escaped``, so each ``log(event:)`` call writes one line.
-    /// The handler always escapes the other control characters as `\xNN`.
-    public var lineBreakHandling: LineBreakHandling = .escaped {
+    /// Defaults to ``ControlWhitespaceHandling/escaped``, so each ``log(event:)`` call writes one line.
+    /// The handler always escapes the other control characters.
+    public var controlControlWhitespaceHandling: ControlWhitespaceHandling = .escaped {
         didSet {
             // The cached metadata string depends on this setting.
             self.prettyMetadata = self.prettify(self.metadata)
@@ -166,16 +166,17 @@ public struct StreamLogHandler: LogHandler {
             prettyMetadata = self.prettyMetadata
         }
 
-        let preservesLineBreaks = self.lineBreakHandling == .preserved
-        let sanitizedSource = StreamLogHandler.sanitize(event.source, preservingLineBreaks: preservesLineBreaks)
+        let preservesWhitespace = self.controlControlWhitespaceHandling == .preserved
+        let sanitizedLabel = StreamLogHandler.sanitize(self.label, preservingWhitespace: preservesWhitespace)
+        let sanitizedSource = StreamLogHandler.sanitize(event.source, preservingWhitespace: preservesWhitespace)
         let sanitizedMessage = StreamLogHandler.sanitize(
             event.message.description,
-            preservingLineBreaks: preservesLineBreaks
+            preservingWhitespace: preservesWhitespace
         )
 
         var stream = self.stream
         stream.write(
-            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(self.label.isEmpty ? "" : " ")\(self.label):\(prettyMetadata.map { " \($0)" } ?? "") [\(sanitizedSource)] \(sanitizedMessage)\n"
+            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(sanitizedLabel.isEmpty ? "" : " ")\(sanitizedLabel):\(prettyMetadata.map { " \($0)" } ?? "") [\(sanitizedSource)] \(sanitizedMessage)\n"
         )
     }
 
@@ -237,11 +238,11 @@ public struct StreamLogHandler: LogHandler {
         if metadata.isEmpty {
             return nil
         } else {
-            let preservesLineBreaks = self.lineBreakHandling == .preserved
+            let preservesWhitespace = self.controlControlWhitespaceHandling == .preserved
             return metadata.lazy.sorted(by: { $0.key < $1.key })
                 .map {
-                    let key = StreamLogHandler.sanitize($0, preservingLineBreaks: preservesLineBreaks)
-                    let value = StreamLogHandler.sanitizedDescription(of: $1, preservingLineBreaks: preservesLineBreaks)
+                    let key = StreamLogHandler.sanitize($0, preservingWhitespace: preservesWhitespace)
+                    let value = StreamLogHandler.sanitizedDescription(of: $1, preservingWhitespace: preservesWhitespace)
                     return "\(key)=\(value)"
                 }
                 .joined(separator: " ")
@@ -251,37 +252,32 @@ public struct StreamLogHandler: LogHandler {
     /// Renders a metadata value.
     ///
     /// Array and dictionary leaves are already escaped by `debugDescription`. Escaping them again would double-escape.
-    private static func sanitizedDescription(of value: Logger.MetadataValue, preservingLineBreaks: Bool) -> String {
+    private static func sanitizedDescription(of value: Logger.MetadataValue, preservingWhitespace: Bool) -> String {
         switch value {
         case .array, .dictionary:
             return value.description
         case .string, .stringConvertible:
-            return Self.sanitize(value.description, preservingLineBreaks: preservingLineBreaks)
+            return Self.sanitize(value.description, preservingWhitespace: preservingWhitespace)
         }
     }
 
     /// Escapes U+0000...U+001F and U+007F.
     ///
-    /// If `preservingLineBreaks` is `true`, line feed, carriage return, and tab stay unescaped.
-    private static func sanitize(_ string: String, preservingLineBreaks: Bool) -> String {
-        let firstNonControl: UInt32 = 0x20
-        let delete: UInt32 = 0x7F
-
-        return string.unicodeScalars.reduce(into: "") { result, scalar in
+    /// If `preservingWhitespace` is `true`, line feed, carriage return, and tab stay unescaped.
+    private static func sanitize(_ string: String, preservingWhitespace: Bool) -> String {
+        string.unicodeScalars.reduce(into: "") { result, scalar in
             switch scalar {
             case "\n", "\r", "\t":
-                if preservingLineBreaks {
+                if preservingWhitespace {
                     result.unicodeScalars.append(scalar)
                 } else {
                     result += scalar.escaped(asASCII: false)
                 }
-            default:
-                guard scalar.value < firstNonControl || scalar.value == delete else {
-                    result.unicodeScalars.append(scalar)
-                    return
-                }
+            case "\u{00}"..."\u{1F}", "\u{7F}":
                 let hex = String(scalar.value, radix: 16, uppercase: true)
                 result += hex.count == 1 ? "\\x0\(hex)" : "\\x\(hex)"
+            default:
+                result.unicodeScalars.append(scalar)
             }
         }
     }
@@ -350,9 +346,9 @@ public struct StreamLogHandler: LogHandler {
 }
 
 extension StreamLogHandler {
-    /// How a ``StreamLogHandler`` writes line feed, carriage return, and tab characters.
+    /// How a ``StreamLogHandler`` writes line feed, carriage return, and tab.
     @nonexhaustive
-    public enum LineBreakHandling: Sendable, Hashable {
+    public enum ControlWhitespaceHandling: Sendable, Hashable {
         /// Writes line feed, carriage return, and tab as `\n`, `\r`, and `\t`.
         case escaped
 
