@@ -224,7 +224,7 @@ struct StreamLogHandlerTest {
     /// Runs `body` with a logger and returns what its handler wrote.
     private func output(
         label: String = "test",
-        controlWhitespaceHandling: StreamLogHandler.ControlWhitespaceHandling = .escaped,
+        escapeWhitespace: Bool = true,
         handlerMetadata: Logger.Metadata = [:],
         _ body: (Logger) -> Void
     ) -> String {
@@ -234,7 +234,7 @@ struct StreamLogHandlerTest {
             factory: {
                 var handler = StreamLogHandler(label: $0, stream: interceptStream, metadataProvider: nil)
                 handler.metadata = handlerMetadata
-                handler.controlWhitespaceHandling = controlWhitespaceHandling
+                handler.escapeWhitespace = escapeWhitespace
                 return handler
             }
         )
@@ -249,8 +249,8 @@ struct StreamLogHandlerTest {
         #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\\ney=v\\nal [s\\nrc] a\\nb\\tc\\x00\n"), "output was: \(text)")
     }
 
-    @Test func streamLogHandlerPreservesWhitespaceWhenRequested() {
-        let text = self.output(controlWhitespaceHandling: .preserved) {
+    @Test func streamLogHandlerKeepsWhitespaceWhenEscapingIsOff() {
+        let text = self.output(escapeWhitespace: false) {
             $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
         }
         #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\ney=v\nal [s\nrc] a\nb\tc\\x00\n"), "output was: \(text)")
@@ -262,8 +262,8 @@ struct StreamLogHandlerTest {
         #expect(text.filter(\.isNewline).count == 1, "output was: \(text)")
     }
 
-    @Test func streamLogHandlerAppliesControlWhitespaceHandlingToExistingMetadata() {
-        let text = self.output(controlWhitespaceHandling: .preserved, handlerMetadata: ["key": "a\nb"]) {
+    @Test func streamLogHandlerAppliesEscapeWhitespaceToExistingMetadata() {
+        let text = self.output(escapeWhitespace: false, handlerMetadata: ["key": "a\nb"]) {
             $0.info("m")
         }
         #expect(text.contains("key=a\nb"), "output was: \(text)")

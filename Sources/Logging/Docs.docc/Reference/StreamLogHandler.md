@@ -33,5 +33,4 @@
 
 ### Configuring whitespace
 
-- ``controlWhitespaceHandling``
-- ``ControlWhitespaceHandling``
+- ``escapeWhitespace``
