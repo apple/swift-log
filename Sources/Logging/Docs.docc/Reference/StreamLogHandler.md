@@ -30,3 +30,7 @@
 
 - ``timestampPrecision``
 - ``TimestampPrecision``
+
+### Configuring whitespace
+
+- ``escapeWhitespace``
