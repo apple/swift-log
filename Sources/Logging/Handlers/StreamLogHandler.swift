@@ -93,6 +93,18 @@ public struct StreamLogHandler: LogHandler {
     /// > ``TimestampPrecision/milliseconds`` always prints `.000` there.
     public var timestampPrecision: TimestampPrecision = .seconds
 
+    /// Whether the handler escapes line feed, carriage return, and tab as `\n`, `\r`, and `\t`.
+    ///
+    /// Defaults to `true`, so each ``log(event:)`` call writes one line.
+    /// If `false`, an entry can span several lines. Array and dictionary metadata values stay escaped.
+    /// The handler always escapes the other control characters.
+    public var escapeWhitespace: Bool = true {
+        didSet {
+            // The cached metadata string depends on this setting.
+            self.prettyMetadata = self.prettify(self.metadata)
+        }
+    }
+
     private var prettyMetadata: String?
     /// Get or set the entire metadata storage as a dictionary.
     public var metadata = Logger.Metadata() {
@@ -155,9 +167,17 @@ public struct StreamLogHandler: LogHandler {
             prettyMetadata = self.prettyMetadata
         }
 
+        let escapeWhitespace = self.escapeWhitespace
+        let sanitizedLabel = StreamLogHandler.sanitize(self.label, escapeWhitespace: escapeWhitespace)
+        let sanitizedSource = StreamLogHandler.sanitize(event.source, escapeWhitespace: escapeWhitespace)
+        let sanitizedMessage = StreamLogHandler.sanitize(
+            event.message.description,
+            escapeWhitespace: escapeWhitespace
+        )
+
         var stream = self.stream
         stream.write(
-            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(self.label.isEmpty ? "" : " ")\(self.label):\(prettyMetadata.map { " \($0)" } ?? "") [\(event.source)] \(event.message)\n"
+            "\(self.timestamp(precision: self.timestampPrecision)) \(event.level)\(sanitizedLabel.isEmpty ? "" : " ")\(sanitizedLabel):\(prettyMetadata.map { " \($0)" } ?? "") [\(sanitizedSource)] \(sanitizedMessage)\n"
         )
     }
 
@@ -219,7 +239,47 @@ public struct StreamLogHandler: LogHandler {
         if metadata.isEmpty {
             return nil
         } else {
-            return metadata.lazy.sorted(by: { $0.key < $1.key }).map { "\($0)=\($1)" }.joined(separator: " ")
+            let escapeWhitespace = self.escapeWhitespace
+            return metadata.lazy.sorted(by: { $0.key < $1.key })
+                .map {
+                    let key = StreamLogHandler.sanitize($0, escapeWhitespace: escapeWhitespace)
+                    let value = StreamLogHandler.sanitizedDescription(of: $1, escapeWhitespace: escapeWhitespace)
+                    return "\(key)=\(value)"
+                }
+                .joined(separator: " ")
+        }
+    }
+
+    /// Renders a metadata value.
+    ///
+    /// Array and dictionary leaves are already escaped by `debugDescription`. Escaping them again would double-escape.
+    private static func sanitizedDescription(of value: Logger.MetadataValue, escapeWhitespace: Bool) -> String {
+        switch value {
+        case .array, .dictionary:
+            return value.description
+        case .string, .stringConvertible:
+            return Self.sanitize(value.description, escapeWhitespace: escapeWhitespace)
+        }
+    }
+
+    /// Escapes U+0000...U+001F and U+007F.
+    ///
+    /// If `escapeWhitespace` is `false`, line feed, carriage return, and tab stay unescaped.
+    private static func sanitize(_ string: String, escapeWhitespace: Bool) -> String {
+        string.unicodeScalars.reduce(into: "") { result, scalar in
+            switch scalar {
+            case "\n", "\r", "\t":
+                if escapeWhitespace {
+                    result += scalar.escaped(asASCII: false)
+                } else {
+                    result.unicodeScalars.append(scalar)
+                }
+            case "\u{00}"..."\u{1F}", "\u{7F}":
+                let hex = String(scalar.value, radix: 16, uppercase: true)
+                result += hex.count == 1 ? "\\x0\(hex)" : "\\x\(hex)"
+            default:
+                result.unicodeScalars.append(scalar)
+            }
         }
     }
 
@@ -249,11 +309,14 @@ public struct StreamLogHandler: LogHandler {
         #else
         var timeSpec = timespec()
         clock_gettime(CLOCK_REALTIME, &timeSpec)
-        guard let localTime = localtime(&timeSpec.tv_sec) else {
+        // Use the reentrant `localtime_r`: `localtime` returns a static buffer that other
+        // threads overwrite (glibc also shares it with `gmtime`).
+        var localTime = tm()
+        guard localtime_r(&timeSpec.tv_sec, &localTime) != nil else {
             return "<unknown>"
         }
-        strftime(&buffer, buffer.count, "%Y-%m-%dT%H:%M:%S", localTime)
-        strftime(&tzBuffer, tzBuffer.count, "%z", localTime)
+        strftime(&buffer, buffer.count, "%Y-%m-%dT%H:%M:%S", &localTime)
+        strftime(&tzBuffer, tzBuffer.count, "%z", &localTime)
         milliseconds = Int(timeSpec.tv_nsec) / 1_000_000
         #endif
         let dateTime = buffer.withUnsafeBufferPointer {

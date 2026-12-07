@@ -124,6 +124,51 @@ struct StreamLogHandlerTest {
         #expect(StreamLogHandler.zeroPadded(milliseconds) == expected)
     }
 
+    #if !os(Windows) && !os(WASI)
+    // `localtime()` returns a static `struct tm` (shared with `gmtime()` in glibc), so a
+    // timestamp built from it can pick up another thread's call. Log on this thread while
+    // another thread keeps calling `gmtime()` for the epoch, and check that no line is
+    // stamped 1970.
+    @Test func streamLogHandlerTimestampIsNotOverwrittenByOtherThreads() {
+        final class LineStream: TextOutputStream, @unchecked Sendable {
+            var lines = [String]()
+            func write(_ string: String) {
+                self.lines.append(string)
+            }
+        }
+        final class StopFlag: @unchecked Sendable {
+            private let lock = Lock()
+            private var stopped = false
+            var isStopped: Bool { self.lock.withLock { self.stopped } }
+            func stop() { self.lock.withLockVoid { self.stopped = true } }
+        }
+
+        let stream = LineStream()
+        let log = Logger(label: "test", factory: { StreamLogHandler(label: $0, stream: stream) })
+        let flag = StopFlag()
+        let otherThreadDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            var epoch: time_t = 0
+            while !flag.isStopped {
+                _ = gmtime(&epoch)
+            }
+            otherThreadDone.signal()
+        }
+
+        for _ in 0..<20_000 {
+            log.critical("hello")
+        }
+        flag.stop()
+        otherThreadDone.wait()
+
+        let wrong = stream.lines.filter { $0.hasPrefix("1970-") }
+        #expect(
+            wrong.isEmpty,
+            "\(wrong.count) of \(stream.lines.count) lines have another thread's timestamp, e.g. \(wrong.first ?? "")"
+        )
+    }
+    #endif
+
     @Test func streamLogHandlerOutputFormatWithEmptyLabel() {
         let interceptStream = InterceptStream()
         let source = "testSource"
@@ -221,6 +266,54 @@ struct StreamLogHandlerTest {
         #expect(message.contains("example=example-value"), "message must contain metadata, was: \(message)")
     }
 
+    /// Runs `body` with a logger and returns what its handler wrote.
+    private func output(
+        label: String = "test",
+        escapeWhitespace: Bool = true,
+        handlerMetadata: Logger.Metadata = [:],
+        _ body: (Logger) -> Void
+    ) -> String {
+        let interceptStream = InterceptStream()
+        let logger = Logger(
+            label: label,
+            factory: {
+                var handler = StreamLogHandler(label: $0, stream: interceptStream, metadataProvider: nil)
+                handler.metadata = handlerMetadata
+                handler.escapeWhitespace = escapeWhitespace
+                return handler
+            }
+        )
+        body(logger)
+        return interceptStream.interceptedText ?? ""
+    }
+
+    @Test func streamLogHandlerEscapesControlCharactersByDefault() {
+        let text = self.output {
+            $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
+        }
+        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\\ney=v\\nal [s\\nrc] a\\nb\\tc\\x00\n"), "output was: \(text)")
+    }
+
+    @Test func streamLogHandlerKeepsWhitespaceWhenEscapingIsOff() {
+        let text = self.output(escapeWhitespace: false) {
+            $0.info("a\nb\tc\u{0}", metadata: ["k\ney": "v\nal", "arr": ["x\ny"]], source: "s\nrc")
+        }
+        #expect(text.hasSuffix("test: arr=[\"x\\ny\"] k\ney=v\nal [s\nrc] a\nb\tc\\x00\n"), "output was: \(text)")
+    }
+
+    @Test func streamLogHandlerEscapesControlCharactersInLabel() {
+        let text = self.output(label: "a\nb") { $0.info("m") }
+        #expect(text.contains(" info a\\nb: "), "output was: \(text)")
+        #expect(text.filter(\.isNewline).count == 1, "output was: \(text)")
+    }
+
+    @Test func streamLogHandlerAppliesEscapeWhitespaceToExistingMetadata() {
+        let text = self.output(escapeWhitespace: false, handlerMetadata: ["key": "a\nb"]) {
+            $0.info("m")
+        }
+        #expect(text.contains("key=a\nb"), "output was: \(text)")
+    }
+
     @Test func stdioOutputStreamWrite() {
         self.withWriteReadFDsAndReadBuffer(flushMode: .always) { logStream, readFD, readBuffer in
             let log = Logger(
@@ -242,8 +335,9 @@ struct StreamLogHandlerTest {
                 decoding: UnsafeRawBufferPointer(start: UnsafeRawPointer(readBuffer), count: numericCast(size)),
                 as: UTF8.self
             )
-            let messageSucceeded = output.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(testString)
-            #expect(messageSucceeded)
+            let expectedString = "hello\\x00 world"
+            let messageSucceeded = output.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(expectedString)
+            #expect(messageSucceeded, "output was: \(output)")
         }
     }
 
