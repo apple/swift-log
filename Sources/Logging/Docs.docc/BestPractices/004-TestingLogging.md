@@ -79,3 +79,65 @@ func tracksEvent() {
     #expect(handler.entries[0].metadata["event.name"] == "signup")
 }
 ```
+
+### Find unbound task-local loggers during migration
+
+The default fallback for ``Logger/current`` asks the bootstrap factory for an empty label.
+During migration, an application can reserve that label for a handler that traps in debug
+builds and tags fallback events in release builds. Bootstrap before the first use of
+``Logger/current``, and use nonempty labels for explicitly created loggers.
+
+```swift
+import Logging
+
+struct TaskLocalFallbackHandler: LogHandler {
+    var downstream: StreamLogHandler
+
+    var logLevel: Logger.Level {
+        get { self.downstream.logLevel }
+        set { self.downstream.logLevel = newValue }
+    }
+
+    var metadata: Logger.Metadata {
+        get { self.downstream.metadata }
+        set { self.downstream.metadata = newValue }
+    }
+
+    var metadataProvider: Logger.MetadataProvider? {
+        get { self.downstream.metadataProvider }
+        set { self.downstream.metadataProvider = newValue }
+    }
+
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { self.downstream[metadataKey: key] }
+        set { self.downstream[metadataKey: key] = newValue }
+    }
+
+    func log(event: LogEvent) {
+        #if DEBUG
+        fatalError("Logger.current was used without a bound logger")
+        #else
+        var event = event
+        var metadata = event.metadata ?? [:]
+        metadata["logging.task-local-fallback"] = "true"
+        event.metadata = metadata
+        self.downstream.log(event: event)
+        #endif
+    }
+}
+
+LoggingSystem.bootstrap { label in
+    var handler = StreamLogHandler.standardError(label: label)
+    if label.isEmpty {
+        handler.logLevel = .trace
+        return TaskLocalFallbackHandler(downstream: handler)
+    }
+    return handler
+}
+```
+
+Use the trap when a missing binding should fail a debug test. If you want the test to
+continue, forward the event in debug builds too. Choose a message and metadata key
+that fit your application. In this example, release logs can be filtered for
+`logging.task-local-fallback=true`. Log statements compiled out by a package trait
+can't reach the handler.
