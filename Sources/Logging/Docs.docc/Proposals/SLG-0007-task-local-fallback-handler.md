@@ -9,45 +9,88 @@ Let applications catch missing task-local logger bindings in development and mon
 - Status: **Awaiting Review**
 - Issue: [apple/swift-log#491](https://github.com/apple/swift-log/issues/491)
 - Implementation: Pending review
-- Feature flag: To be decided during review
 - Related links:
   - [Task-local logger proposal](SLG-0006-task-local-logger.md)
   - [Application-owned fallback recipe](https://github.com/apple/swift-log/pull/552)
-  - [SwiftLog proposal process](Proposals.md)
+  - [Swift Log proposal process](Proposals.md)
 
 ### Introduction
 
-An application can opt in at bootstrap to a SwiftLog handler for events emitted by the unbound default of `Logger.current`.
+An application can opt in at bootstrap to a Swift Log handler for events emitted by the unbound default of `Logger.current`.
 
 ### Motivation
 
-A dependency can lose task-local logger propagation in a patch release. That can strip request metadata even after an application has finished adopting task-local logging. The application needs a guard it can keep enabled and use to alert on regressions.
+A dependency can move logging into `Task.detached` in a patch release without changing its public API. Unless the dependency captures and rebinds the logger, the detached task loses the caller's task-local logger and its request metadata. Applications need a diagnostic they can leave enabled after migration.
 
-The recipe in #552 reserves the empty label for its fallback handler. A replay of that recipe trapped in debug and tagged events in release for both the actual fallback and an explicitly bound `Logger(label: "")`. The same replay logged normally with a named logger. SwiftLog can identify the fallback when it constructs the default logger, before the event reaches a handler.
+The application-owned recipe in #552 uses the empty logger label to select a diagnostic handler. In local tests, both the unbound default and an explicitly bound logger with an empty label trapped in a debug build and emitted a tagged event in a release build. A bound logger with a nonempty label logged normally. Swift Log can distinguish those cases when it constructs the unbound default.
 
 ### Proposed solution
 
-At bootstrap, an application may opt in to trapping on fallback events in debug builds and forwarding them with a marker in release builds. The existing logging backend is the default destination. The proposal also considers letting an application supply a separate logger or handler for release fallback events. Use `logging.task-local-fallback=true` as the default marker so callers can filter or alert on those events.
-
-The guard applies to events emitted through the fallback logger. An application can bind an ordinary logger with an empty label and use it normally. A bound logger follows the normal path, including when it is captured and explicitly rebound in a detached task.
+Applications can opt in at bootstrap. With the default policy, an emitted fallback event traps in debug builds and is forwarded to the app's configured logging backend in release builds with `logging.task-local-fallback=true`. An application can select either action for either build configuration. An ordinary logger keeps its existing behavior, including when its label is empty.
 
 ### Detailed design
 
-Keep the opt-in policy with bootstrap configuration. SwiftLog's task-local default construction would obtain the normal handler and metadata provider, then wrap that handler when the opt-in is enabled. Ordinary logger construction would continue to use the existing factory path. Keep the default's current one-time initialization behavior, so applications enable the guard before the first use of the task-local APIs.
+Add a policy and two bootstrap overloads. The policy argument is required on the new overloads. Existing bootstrap calls continue to work without the diagnostic.
 
-The wrapper would forward handler metadata and level configuration. It would trap on an emitted fallback event in a debug build. In a release build it would set the fallback marker on the event, preserve other fields and metadata, and forward the event once to the configured destination. Forwarding should avoid resolving `Logger.current` again, which could route the event back into the guard. Events compiled out by a logging trait, or filtered before they reach the handler, remain outside this check.
+```swift
+public struct TaskLocalFallbackPolicy: Sendable {
+    public enum Action: Sendable {
+        case trap
+        case log
+    }
 
-Regression coverage should verify the debug trap in a subprocess and a single tagged event in release. If review includes a separate destination, test that it receives the fallback event once and that bound logger events still reach their normal backend. Other cases should include an explicit empty-label logger, inherited and explicitly rebound tasks, an unbound detached task, and an application that never opts in.
+    public init(debug: Action = .trap, release: Action = .log)
+}
+
+extension LoggingSystem {
+    @preconcurrency
+    public static func bootstrap(
+        _ factory: @escaping @Sendable (String) -> any LogHandler,
+        taskLocalFallback: TaskLocalFallbackPolicy
+    )
+
+    @preconcurrency
+    public static func bootstrap(
+        _ factory: @escaping @Sendable (String, Logger.MetadataProvider?) -> any LogHandler,
+        metadataProvider: Logger.MetadataProvider?,
+        taskLocalFallback: TaskLocalFallbackPolicy
+    )
+}
+```
+
+For the default debug and release behavior:
+
+```swift
+LoggingSystem.bootstrap(
+    { label in StreamLogHandler.standardError(label: label) },
+    taskLocalFallback: .init()
+)
+```
+
+An application that reads its policy from configuration at startup can also opt into trapping in release builds:
+
+```swift
+LoggingSystem.bootstrap(
+    { label in StreamLogHandler.standardError(label: label) },
+    taskLocalFallback: .init(release: failOnMissingLogger ? .trap : .log)
+)
+```
+
+Select the policy before the first read or binding of the task-local logger. That first access still constructs the process-wide default. Runtime configuration here means choosing an action at startup, including in a release binary.
+
+Only the handler constructed for the unbound default applies the configured action. It uses the configured backend's level and metadata provider. On `.log`, it adds the marker to the original `LogEvent` and forwards that event once. Events compiled out or filtered before reaching the handler are outside the diagnostic. As with an ordinary logger, capturing and rebinding the fallback logger itself retains its handler.
+
+Verify both actions in debug and release subprocesses, including release trapping and debug logging overrides. Check that forwarding emits one event with the marker and preserves its original metadata, error and source. Cover an explicit empty-label logger, inherited and explicitly rebound tasks, an unbound detached task, and an application using an existing bootstrap overload.
 
 ### API stability
 
-The opt-in would be additive at bootstrap. Existing bootstrap calls, `Logger` users, and downstream `LogHandler` implementations would keep their behavior. The precise bootstrap signature, how callers supply a separate release destination, and the visibility of the wrapper are open for review.
+The new bootstrap overloads are additive. The policy applies only to the unbound default handler created after an application opts in. The overload signatures and policy names are proposed for review.
 
 ### Future directions
 
-Applications may want a configurable marker or a debug action that records the fallback instead of trapping. Those options can be evaluated separately after the core behavior is agreed.
+A separate destination for fallback events could help operators route them independently. Its level and metadata provider behavior would need to be specified. A configurable marker or changing the policy after bootstrap could also be considered separately.
 
 ### Alternatives considered
 
-- Keep the application-owned recipe. It lets apps customize their policy today and requires each app to reserve the empty label and maintain its own wrapper.
-- Expose a standalone wrapper alone. Apps could reuse the type, but they would still need to distinguish the unbound default from explicit logger creation.
+- Keep the application-owned recipe in #552. Apps can customize the behavior today, but each needs its own wrapper and has to reserve the empty label.
+- Expose a standalone handler wrapper. Apps could reuse its behavior with a custom factory, but the factory still receives the same empty label for the unbound default and an explicitly created empty-label logger. The proposed bootstrap overloads let Swift Log apply the policy only where it constructs the unbound default.
