@@ -27,7 +27,7 @@ The recipe in #552 reserves the empty label for its fallback handler. A replay o
 
 ### Proposed solution
 
-At bootstrap, an application may opt in to trapping on fallback events in debug builds and forwarding them through its existing logging backend with a marker in release builds. Use `logging.task-local-fallback=true` as the default marker so callers can filter or alert on those events.
+At bootstrap, an application may opt in to trapping on fallback events in debug builds and forwarding them with a marker in release builds. The existing logging backend is the default destination. The proposal also considers letting an application supply a separate logger or handler for release fallback events. Use `logging.task-local-fallback=true` as the default marker so callers can filter or alert on those events.
 
 The guard applies to events emitted through the fallback logger. An application can bind an ordinary logger with an empty label and use it normally. A bound logger follows the normal path, including when it is captured and explicitly rebound in a detached task.
 
@@ -35,13 +35,13 @@ The guard applies to events emitted through the fallback logger. An application 
 
 Keep the opt-in policy with bootstrap configuration. SwiftLog's task-local default construction would obtain the normal handler and metadata provider, then wrap that handler when the opt-in is enabled. Ordinary logger construction would continue to use the existing factory path. Keep the default's current one-time initialization behavior, so applications enable the guard before the first use of the task-local APIs.
 
-The wrapper would forward handler metadata and level configuration. It would trap on an emitted fallback event in a debug build. In a release build it would set the fallback marker on the event, preserve other fields and metadata, and forward the event once. Events compiled out by a logging trait, or filtered before they reach the handler, remain outside this check.
+The wrapper would forward handler metadata and level configuration. It would trap on an emitted fallback event in a debug build. In a release build it would set the fallback marker on the event, preserve other fields and metadata, and forward the event once to the configured destination. Forwarding should avoid resolving `Logger.current` again, which could route the event back into the guard. Events compiled out by a logging trait, or filtered before they reach the handler, remain outside this check.
 
-Regression coverage should verify the debug trap in a subprocess and a single tagged event in release. Other cases should include an explicit empty-label logger, inherited and explicitly rebound tasks, an unbound detached task, and an application that never opts in.
+Regression coverage should verify the debug trap in a subprocess and a single tagged event in release. If review includes a separate destination, test that it receives the fallback event once and that bound logger events still reach their normal backend. Other cases should include an explicit empty-label logger, inherited and explicitly rebound tasks, an unbound detached task, and an application that never opts in.
 
 ### API stability
 
-The opt-in would be additive at bootstrap. Existing bootstrap calls, `Logger` users, and downstream `LogHandler` implementations would keep their behavior. The precise bootstrap signature and visibility of the wrapper are open for review.
+The opt-in would be additive at bootstrap. Existing bootstrap calls, `Logger` users, and downstream `LogHandler` implementations would keep their behavior. The precise bootstrap signature, how callers supply a separate release destination, and the visibility of the wrapper are open for review.
 
 ### Future directions
 
