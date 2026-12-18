@@ -44,6 +44,10 @@ If you have any questions, ask in an issue on GitHub.
 - <doc:SLG-0005-log-event-LogHandler-API>
 - <doc:SLG-0006-task-local-logger>
 
+### Proposals awaiting review
+
+- <doc:SLG-0007-task-local-fallback-handler>
+
 ### Proposal Template
 
 - <doc:SLG-NNNN>
