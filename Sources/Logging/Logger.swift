@@ -1442,7 +1442,10 @@ extension Logger.MetadataValue: CustomStringConvertible {
             return "[\(items.joined(separator: ", "))]"
         case .dictionary(let dict):
             guard !dict.isEmpty else { return "[:]" }
-            let entries = dict.map { key, value in "\(key.debugDescription): \(value.quotedAsCollectionElement)" }
+            // Sort by key, so the output does not depend on the per-process hash seed.
+            let entries = dict.sorted(by: { $0.key < $1.key }).map { key, value in
+                "\(key.debugDescription): \(value.quotedAsCollectionElement)"
+            }
             return "[\(entries.joined(separator: ", "))]"
         }
     }
