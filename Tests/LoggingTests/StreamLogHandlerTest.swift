@@ -245,6 +245,23 @@ struct StreamLogHandlerTest {
         #expect(interceptStream.strings[1].contains("a=a1 b=b1"), "LINES: \(interceptStream.strings[1])")
     }
 
+    @Test func streamLogHandlerOutputFormatWithOrderedNestedMetadata() {
+        let text = self.output {
+            $0.info(
+                "m",
+                metadata: [
+                    "http": ["status": "200", "method": "GET", "path": "/", "user_agent": "curl", "host": "a"]
+                ]
+            )
+        }
+        #expect(
+            text.contains(
+                "http=[\"host\": \"a\", \"method\": \"GET\", \"path\": \"/\", \"status\": \"200\", \"user_agent\": \"curl\"]"
+            ),
+            "output was: \(text)"
+        )
+    }
+
     @Test func streamLogHandlerWritesIncludeMetadataProviderMetadata() {
         let interceptStream = InterceptStream()
         let log = Logger(
