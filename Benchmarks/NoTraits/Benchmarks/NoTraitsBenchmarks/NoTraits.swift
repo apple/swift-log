@@ -103,4 +103,19 @@ public let benchmarks: @Sendable () -> Void = {
             blackHole(nested.description)
         }
     }
+
+    func nestedDictionaryMetadataValue(keyCount: Int) -> Logger.MetadataValue {
+        var inner = Logger.Metadata()
+        for index in 0..<keyCount {
+            inner["key-\(index)"] = .string("value")
+        }
+        return .dictionary(["outer": .dictionary(inner)])
+    }
+
+    for keyCount in [5, 20] {
+        let nested = nestedDictionaryMetadataValue(keyCount: keyCount)
+        makeBenchmark(loggerLevel: .info, logLevel: .debug, "_metadata_nested_dictionary_keys_\(keyCount)") { _ in
+            blackHole(nested.description)
+        }
+    }
 }
