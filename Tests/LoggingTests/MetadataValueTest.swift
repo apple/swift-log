@@ -31,6 +31,26 @@ struct MetadataValueTest {
     }
 
     @Test
+    func descriptionSortsDictionaryKeys() {
+        // With this many keys, hash order matching sorted order by chance is practically impossible.
+        let keys = (0..<26).map { String(UnicodeScalar(UInt8(ascii: "a") + UInt8($0))) }
+        var dict = Logger.Metadata()
+        for key in keys.shuffled() {
+            dict[key] = .string(key.uppercased())
+        }
+        let expected = keys.map { "\"\($0)\": \"\($0.uppercased())\"" }.joined(separator: ", ")
+
+        #expect(Logger.MetadataValue.dictionary(dict).description == "[\(expected)]")
+        #expect(
+            Logger.MetadataValue.array([.dictionary(dict)]).description == "[[\(expected)]]"
+        )
+        #expect(
+            Logger.MetadataValue.dictionary(["outer": .dictionary(dict)]).description
+                == "[\"outer\": [\(expected)]]"
+        )
+    }
+
+    @Test
     func equatableCompareson() {
         let lhs: Logger.MetadataValue = ["a": ["1", "2"]]
         let rhs: Logger.MetadataValue = ["a": ["1", "2"]]
