@@ -106,8 +106,9 @@ public struct MultiplexLogHandler: LogHandler {
 
     /// The metadata provider.
     ///
-    /// Setting this property sets the provider on all underlying handlers and replaces
-    /// the provider passed to ``init(_:metadataProvider:)``.
+    /// Setting this property replaces the provider passed to ``init(_:metadataProvider:)``
+    /// and clears any providers on the underlying handlers. Metadata from the new provider
+    /// is merged into each logged event before forwarding it to the underlying handlers.
     public var metadataProvider: Logger.MetadataProvider? {
         get {
             if self.handlers.count == 1 {
@@ -141,10 +142,15 @@ public struct MultiplexLogHandler: LogHandler {
             }
         }
         set {
-            // Also replace this handler's own provider, otherwise the provider passed to the
-            // initializer keeps overriding the new one, and setting `nil` would not remove it.
+            // Store the provider only on this handler so each getter and log call invokes it once,
+            // and clear existing providers on underlying handlers so they cannot duplicate or
+            // conflict with it.
             self._metadataProvider = newValue
-            self.mutatingForEachHandler { $0.metadataProvider = newValue }
+            self.mutatingForEachHandler { handler in
+                if handler.metadataProvider != nil {
+                    handler.metadataProvider = nil
+                }
+            }
         }
     }
 
