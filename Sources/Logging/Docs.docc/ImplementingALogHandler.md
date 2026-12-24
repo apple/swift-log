@@ -86,7 +86,7 @@ public struct PrintLogHandler: LogHandler {
     static func prepareMetadata(
         base: Logger.Metadata,
         explicit: Logger.Metadata?
-    ) -> Logger.Metadata? {
+    ) -> Logger.Metadata {
         var metadata = base
 
         guard let explicit else {
