@@ -74,6 +74,7 @@
 ### Adjusting logger metadata
 
 - ``subscript(metadataKey:)``
+- ``mergeMetadata(_:)``
 - ``MetadataValue``
 
 ### Metadata attribute types
