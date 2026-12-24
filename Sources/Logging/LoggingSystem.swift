@@ -15,12 +15,12 @@
 /// The logging system is a global facility where you can configure the default logging backend implementation.
 ///
 /// `LoggingSystem` is set up just once in a given program to set up the desired logging backend implementation.
-/// The default behavior, if you don't define otherwise, sets the ``LogHandler`` to use a ``StreamLogHandler`` that presents its output to `STDOUT`.
+/// The default behavior, if you don't define otherwise, sets the ``LogHandler`` to use a ``StreamLogHandler`` that presents its output to `STDERR`.
 ///
-/// You can configure that handler to present the output to `STDERR` instead using the following code:
+/// You can configure that handler to present the output to `STDOUT` instead using the following code:
 ///
 /// ```swift
-/// LoggingSystem.bootstrap(StreamLogHandler.standardError)
+/// LoggingSystem.bootstrap(StreamLogHandler.standardOutput)
 /// ```
 ///
 /// The default (``StreamLogHandler``) is intended to be a convenience.

@@ -62,10 +62,10 @@ This outputs:
 ### Default Behavior
 
 SwiftLog provides basic console logging via ``StreamLogHandler``. By default it
-uses `stdout`, however, you can configure it to use `stderr` instead:
+uses `stderr`, however, you can configure it to use `stdout` instead:
 
 ```swift
-LoggingSystem.bootstrap(StreamLogHandler.standardError)
+LoggingSystem.bootstrap(StreamLogHandler.standardOutput)
 ```
 
 ``StreamLogHandler`` is primarily for convenience. For production applications,
