@@ -31,7 +31,7 @@ public import Logging
 /// someFunction(logger: logger)
 ///
 /// // Retrieve what was logged
-/// let logEntries = logger.entries
+/// let logEntries = logHandler.entries
 /// ```
 ///
 public struct InMemoryLogHandler: LogHandler {
