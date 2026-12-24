@@ -20,7 +20,7 @@ most severe:
 
 Once a message is sent to a logger, a log handler processes it.
 The app using the logger configures the handler, usually for the environment in which that app runs, processing messages appropriate to that environment.
-If the app doesn't provide its own log handler, SwiftLog defaults to using a ``StreamLogHandler`` that outputs log messages to `STDOUT`.
+If the app doesn't provide its own log handler, SwiftLog defaults to using a ``StreamLogHandler`` that outputs log messages to `STDERR`.
 
 ### Loggers
 
